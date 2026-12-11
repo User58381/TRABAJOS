@@ -9,6 +9,7 @@
   <title>Cuaderno de actividades · Aprendo a mi ritmo</title>
   <link rel="stylesheet" href="style.css">
   <script src="config.js" defer></script>
+  <script src="presets.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -37,7 +38,7 @@
       <div id="summary" class="summary" role="group" aria-label="Filtrar trabajos por estado"></div>
       <section class="activities" aria-labelledby="activities-heading">
         <div class="section-heading"><h2 id="activities-heading">Trabajos</h2>
-          <div class="toolbar"><button type="button" id="export" class="button secondary" hidden>Exportar presets</button><button type="button" id="refresh" class="button secondary">Actualizar</button></div>
+          <div class="toolbar"><button type="button" id="import" class="button secondary" hidden>Importar presets</button><button type="button" id="export" class="button secondary" hidden>Exportar presets</button><button type="button" id="refresh" class="button secondary">Actualizar</button></div>
         </div>
         <div class="filters">
           <label class="field"><span>Buscar actividad</span><input id="query" type="search" placeholder="Título o página" autocomplete="off"></label>
@@ -59,13 +60,22 @@
       <label class="field"><span>Fecha objetivo</span><input name="date" type="date"></label>
       <label class="field" hidden><span>Realizado el</span><input name="completedDate" type="date"></label>
       <label class="field"><span>Número de trabajo</span><input name="numero" type="text" inputmode="numeric"></label>
-      <label class="field"><span>Momento</span><select name="momento"><option value="M1">M1</option><option value="M2">M2</option><option value="M3">M3</option></select></label>
+      <label class="field"><span>Momento</span><select name="momento"><option value="M1">M1</option><option value="M2">M2</option><option value="M3">M3</option><option value="M4">M4</option><option value="M5">M5</option><option value="M6">M6</option><option value="EXTRA">Extra</option></select></label>
       <label class="field"><span>Materia</span><input name="materia" type="text"></label>
       <label class="field"><span>Origen</span><input name="origen" type="text" list="origenes"></label>
       <datalist id="origenes"><option value="Libro"><option value="Impreso"><option value="Cuaderno"><option value="Tarea"></datalist>
       <label class="field"><span>Página del material</span><input name="pagina" type="text"></label>
       <div class="form-actions"><button type="submit" class="button primary">Guardar cambios</button></div>
     </form>
+  </dialog>
+  <dialog id="importer" aria-labelledby="import-title">
+    <div class="dialog-bar"><h2 id="import-title">Importar presets de Aula Digital QR</h2><button type="button" class="close" data-close="importer" aria-label="Cerrar importación">Cerrar</button></div>
+    <p class="import-hint">Revisa las coincidencias antes de guardar. Las casillas «Aplicar» y «Ya lo hizo» conservarán su estado.</p>
+    <label class="field"><span>Archivo de presets</span><input id="import-file" type="file" accept=".json,application/json"></label>
+    <p id="import-status" role="status" aria-live="polite"></p>
+    <ul id="import-rows"></ul>
+    <p class="import-hint"><a href="https://github.com/User58381/los-insurgentes/tree/main/materiales/cuadernillo" target="_blank" rel="noopener noreferrer">Agregar actividades nuevas al catálogo</a></p>
+    <div class="form-actions"><button type="button" class="button primary" id="import-confirm" hidden>Guardar selección</button></div>
   </dialog>
 </body>
 </html>

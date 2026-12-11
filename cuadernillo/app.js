@@ -351,6 +351,7 @@
       });
     }
     $("#result-label").textContent = items.length + (items.length === 1 ? " trabajo" : " trabajos");
+    $("#import").hidden = role !== "teacher";
     $("#export").hidden = role !== "teacher";
     $("#export").disabled = !base.some(a => task(a).assigned);
     const tasks = $("#tasks");
@@ -386,11 +387,14 @@
   }
   async function refresh({ explicit = false, catalogToo = false } = {}) {
     if (!access) {
-      notice("Abre el enlace personal que te compartió el maestro para consultar los trabajos.");
+      const teacherPage = document.documentElement?.dataset.portal === "docente";
+      if (teacherPage) $("[data-role-label]").textContent = "Acceso docente";
+      notice(teacherPage ? "Abre tu enlace personal de edición para administrar el cuadernillo." :
+        "Abre el enlace personal que te compartió el maestro para consultar los trabajos.");
       $("#retry").hidden = true;
       return;
     }
-    if (loading || jobs.size || $("#editor").open) return;
+    if (loading || jobs.size || $("#editor").open || $("#importer").open) return;
     const serial = ++requestSerial, startRevision = revision;
     loading = true;
     $("#refresh").disabled = true;
@@ -442,6 +446,133 @@
       $("#refresh").disabled = false;
     }
   }
+  let importPlan = [], importBusy = false, importSerial = 0;
+  const importer = $("#importer");
+  const importFile = $("#import-file");
+  const importConfirm = $("#import-confirm");
+  const importStatus = $("#import-status");
+
+  function resetImport() {
+    importSerial++;
+    importPlan = [];
+    importFile.value = "";
+    importStatus.textContent = "";
+    importConfirm.hidden = true;
+    $("#import-rows").replaceChildren();
+  }
+  function renderImport() {
+    const list = $("#import-rows");
+    const frag = document.createDocumentFragment();
+    for (const r of importPlan) {
+      const item = create("li");
+      const line = create("label");
+      if (!r.error && r.changed && !r.result) {
+        const check = create("input");
+        check.type = "checkbox";
+        check.checked = r.selected;
+        check.disabled = importBusy;
+        check.addEventListener("change", () => {
+          r.selected = check.checked;
+          importConfirm.disabled = !importPlan.some(x => x.selected);
+        });
+        line.append(check);
+      }
+      const label = "Fila " + r.index + (r.name ? " · " + r.name : "");
+      line.append(create("span", "", label));
+      item.append(line);
+      if (r.error) {
+        item.append(create("small", "", r.error));
+      } else {
+        const details = [r.a.titulo, pageDetails(r.a), "Fecha objetivo " + r.next.date, r.next.momento, r.next.materia,
+          r.next.numero ? "Trabajo " + r.next.numero : "", r.next.origen];
+        const state = r.next.assigned ? r.next.done ? "Realizado" : "Pendiente" : "Sin aplicar";
+        item.append(create("small", "", "Coincide por " + r.why.toLowerCase() + ". " + details.filter(Boolean).join(" · ") + ". Estado: " + state + "."));
+        if (r.result || !r.changed) item.append(create("small", "", r.result || "Ya tiene estos datos."));
+      }
+      frag.append(item);
+    }
+    list.replaceChildren(frag);
+  }
+  function openImporter() {
+    if (role !== "teacher" || jobs.size) return;
+    resetImport();
+    importer.showModal();
+  }
+  async function reviewImport() {
+    const serial = ++importSerial;
+    importPlan = [];
+    importConfirm.hidden = true;
+    $("#import-rows").replaceChildren();
+    const file = importFile.files[0];
+    if (!file) { importStatus.textContent = ""; return; }
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error("El archivo supera 5 MB.");
+      importStatus.textContent = "Revisando archivo…";
+      const text = await file.text();
+      if (serial !== importSerial) return;
+      importPlan = window.CuadernoPresets.preview(text, catalog.actividades, task);
+      importPlan.forEach(r => { r.selected = !r.error && r.changed; });
+      const ready = importPlan.filter(r => r.selected).length;
+      const excluded = importPlan.filter(r => r.error).length;
+      const same = importPlan.length - ready - excluded;
+      renderImport();
+      importStatus.textContent = ready + " con cambios · " + same + " sin cambios · " + excluded + " omitidos. Revisa las coincidencias.";
+      importConfirm.hidden = !ready;
+      importConfirm.disabled = !ready;
+    } catch (e) {
+      if (serial === importSerial) importStatus.textContent = e instanceof SyntaxError ? "No se pudo leer el JSON. Revisa la sintaxis del archivo." : e.message;
+    }
+  }
+  async function applyImport() {
+    if (role !== "teacher" || importBusy) return;
+    const selected = importPlan.filter(r => r.selected && !r.error && r.changed && !r.result);
+    if (!selected.length) return;
+    importBusy = true;
+    revision++;
+    importFile.disabled = importConfirm.disabled = true;
+    const close = importer.querySelector("[data-close]");
+    close.disabled = true;
+    renderImport();
+    let ok = 0, failed = 0;
+    try {
+      for (const r of selected) {
+        importStatus.textContent = "Guardando " + (ok + failed + 1) + " de " + selected.length + "…";
+        try {
+          const response = await api("api/task", {
+            method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r.next),
+          });
+          if (response.record?.id !== r.a.id) throw new Error("save");
+          records.set(r.a.id, response.record);
+          r.result = "Guardado.";
+          ok++;
+        } catch (e) {
+          if (e.status === 409 && e.record?.id === r.a.id) records.set(r.a.id, e.record);
+          r.result = e.status === 409 ? "Omitido. Otro dispositivo cambió este trabajo desde la vista previa." :
+            "No se pudo confirmar el cambio. Actualiza la lista antes de reintentar.";
+          failed++;
+        }
+      }
+    } finally {
+      revision++;
+      importBusy = false;
+      importFile.disabled = close.disabled = false;
+      importConfirm.hidden = true;
+      for (const r of importPlan) {
+        if (!r.selected && !r.error && r.changed) r.result = "Sin seleccionar.";
+        r.selected = false;
+      }
+      render();
+      renderImport();
+      const summary = ok + " guardados · " + failed + " sin confirmar · " + (importPlan.length - selected.length) + " sin aplicar.";
+      importStatus.textContent = summary;
+      notice("Importación de presets. " + summary, Boolean(failed));
+    }
+  }
+  $("#import").addEventListener("click", openImporter);
+  importFile.addEventListener("change", reviewImport);
+  importConfirm.addEventListener("click", applyImport);
+  importer.addEventListener("cancel", e => { if (importBusy) e.preventDefault(); });
+  importer.addEventListener("close", resetImport);
   document.querySelectorAll("[data-close]").forEach(el => el.addEventListener("click", () => el.closest("dialog").close()));
   $("#viewer").addEventListener("close", closePreview);
   $("#editor").addEventListener("close", () => { editing = null; });

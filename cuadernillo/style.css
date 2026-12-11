@@ -134,3 +134,11 @@ dialog::backdrop {background:#152c25aa;}
   .brand {font-size:.95rem;}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto !important;}}
+
+.import-hint,#import-status { color:var(--soft);font-size:.95rem;line-height:1.55; }
+#import-rows { list-style:none;padding:0;margin:1rem 0;display:grid;gap:.45rem; }
+#import-rows li { padding:.65rem .75rem;background:var(--paper);border:1px solid var(--line);border-radius:.55rem;overflow-wrap:anywhere; }
+#import-rows .checkbox { display:flex;align-items:flex-start;gap:.55rem;font-weight:650; }
+#import-rows input[type="checkbox"] { flex-shrink:0;margin-top:.12rem; }
+#import-rows small { display:block;color:var(--soft);margin-top:.25rem;font-size:.87rem;line-height:1.45; }
+#import-file::file-selector-button { background:#e5efe5;color:var(--ink);border:0;border-radius:.35rem;margin-right:.6rem;min-height:30px;font:inherit;font-size:.9rem; }
