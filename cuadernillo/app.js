@@ -19,7 +19,7 @@
     "Habilidades para la vida": "De lo Humano y lo Comunitario",
     "Creatividad y motricidad": "De lo Humano y lo Comunitario",
   };
-  let role = "", catalog = null, key = null, filter = "all", revision = 0;
+  let role = "", catalog = null, filter = "all", revision = 0;
   let loading = false, requestSerial = 0, previewSerial = 0, editing = null;
   let bookUrl = null, bookPromise = null, imageUrl = null;
   const jobs = new Set();
@@ -108,40 +108,17 @@
     });
     return data;
   }
-  async function importKey(value) {
-    const padded = value.replace(/-/g, "+").replace(/_/g, "/");
-    const bytes = Uint8Array.from(atob(padded), c => c.charCodeAt(0));
-    return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["decrypt"]);
-  }
-  async function readBytes(path) {
-    const r = await fetch(endpoint(config.materialBase, path), { credentials: "omit", referrerPolicy: "no-referrer" });
-    if (!r.ok) throw new Error("material");
-    return new Uint8Array(await r.arrayBuffer());
-  }
-  async function readBookParts(paths) {
-    const parts = [];
-    for (let start = 0; start < paths.length; start += 4) {
-      const batch = await Promise.all(paths.slice(start, start + 4).map(readBytes));
-      parts.push(...batch);
-    }
-    const bytes = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
-    let offset = 0;
-    for (const part of parts) {
-      bytes.set(part, offset);
-      offset += part.byteLength;
-    }
-    return bytes;
-  }
   async function readFile(path, type) {
-    const bookParts = path === "libro.bin" && catalog?.partesLibro;
-    const encrypted = Array.isArray(bookParts) && bookParts.length
-      ? await readBookParts(bookParts)
-      : await readBytes(path);
-    if (encrypted.length < 28) throw new Error("material");
-    const bytes = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: encrypted.subarray(0, 12) }, key, encrypted.subarray(12),
-    );
-    return URL.createObjectURL(new Blob([bytes], { type }));
+    const page = /^paginas\/(\d+)\.bin$/.exec(path);
+    const route = path === "libro.bin" ? "api/material/libro" : page ? "api/material/paginas/" + page[1] : null;
+    if (!route) throw new Error("material");
+    const response = await fetch(endpoint(config.api, route), {
+      headers: { Authorization: "Bearer " + access }, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+    });
+    if (!response.ok || response.headers.get("Content-Type")?.split(";")[0].toLowerCase() !== type) throw new Error("material");
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("material");
+    return URL.createObjectURL(blob);
   }
   function closePreview() {
     previewSerial++;
@@ -232,6 +209,10 @@
     }
     el.textContent = text;
   }
+  function taskPayload(record) {
+    const { evidencias, ...fields } = record;
+    return JSON.stringify(fields);
+  }
   async function save(record) {
     if (role !== "teacher" || jobs.has(record.id)) return false;
     jobs.add(record.id);
@@ -240,7 +221,7 @@
     notice("Guardando cambios…");
     try {
       const body = await api("api/task", {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(record),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: taskPayload(record),
       });
       if (body.record?.id !== record.id) throw new Error("save");
       records.set(record.id, body.record);
@@ -342,6 +323,12 @@
       actions.append(button("Editar preset", "link-button", () => showEditor(a)));
       card.append(controls);
     }
+    const evidenceCount = evidenceList(a).length;
+    if (role === "teacher" && r.assigned) {
+      actions.append(button(evidenceCount ? "Evidencias (" + evidenceCount + ") · Subir" : "Subir evidencia", "link-button", () => openEvidence(a)));
+    } else if (evidenceCount) {
+      actions.append(button("Ver evidencias (" + evidenceCount + ")", "link-button", () => openEvidence(a)));
+    }
     card.append(actions);
     return card;
   }
@@ -414,7 +401,7 @@
       $("#retry").hidden = true;
       return;
     }
-    if (loading || jobs.size || $("#editor").open || $("#importer").open) return;
+    if (loading || jobs.size || $("#editor").open || $("#importer").open || $("#evidence").open) return;
     const serial = ++requestSerial, startRevision = revision;
     loading = true;
     $("#refresh").disabled = true;
@@ -424,13 +411,11 @@
       const [session, nextCatalog] = await Promise.all([
         api("api/portal"), !catalog || catalogToo ? getCatalog() : Promise.resolve(catalog),
       ]);
-      if (!["teacher", "family"].includes(session.role) || !Array.isArray(session.records) || !session.bookKey) throw new Error("session");
-      const newKey = key || await importKey(session.bookKey);
+      if (!["teacher", "family"].includes(session.role) || !Array.isArray(session.records)) throw new Error("session");
       if (serial !== requestSerial || jobs.size || revision !== startRevision) return;
       const first = !role, updateSections = nextCatalog !== catalog;
       catalog = nextCatalog;
       catalogById = new Map(catalog.actividades.map(a => [a.id, a]));
-      key = newKey;
       role = session.role;
       records.clear();
       for (const r of session.records) if (catalogById.has(r.id)) records.set(r.id, r);
@@ -453,10 +438,10 @@
         $("#workspace").hidden = true;
         role = "";
         records.clear();
-        key = null;
         if (bookUrl) URL.revokeObjectURL(bookUrl);
         bookUrl = bookPromise = null;
         $("#viewer").close();
+        $("#evidence").close();
       }
       notice(unauthorized ? "El enlace personal no es válido. Solicita el enlace completo al maestro." :
         role ? "La lista podría tener cambios. Revisa tu conexión y actualízala." : "No se pudieron cargar los trabajos. Revisa tu conexión y vuelve a intentar.", true);
@@ -466,6 +451,196 @@
       $("#refresh").disabled = false;
     }
   }
+  const evidenceDialog = $("#evidence");
+  const evidenceStatus = $("#evidence-status");
+  const evidencePreview = $("#evidence-preview");
+  const evidenceSend = $("#evidence-send");
+  const evidenceTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+  let evidenceTask = null, evidenceQueue = [], evidenceBusy = false, evidenceURL = "", evidenceView = 0;
+
+  function fileType(file) {
+    if (evidenceTypes.has(file.type)) return file.type;
+    if (file.type && file.type !== "application/octet-stream") return "";
+    const ext = (file.name || "").split(".").pop().toLowerCase();
+    return { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pdf: "application/pdf" }[ext] || "";
+  }
+  function sizeLabel(bytes) {
+    return bytes >= 1024 * 1024 ? (bytes / 1024 / 1024).toLocaleString("es-MX", { maximumFractionDigits: 1 }) + " MB" :
+      Math.max(1, Math.ceil(bytes / 1024)).toLocaleString("es-MX") + " kB";
+  }
+  function clearEvidencePreview() {
+    evidenceView++;
+    evidencePreview.replaceChildren();
+    if (evidenceURL) URL.revokeObjectURL(evidenceURL);
+    evidenceURL = "";
+  }
+  function resetEvidence() {
+    clearEvidencePreview();
+    evidenceTask = null;
+    evidenceQueue = [];
+    evidenceStatus.textContent = "";
+    $("#evidence-files").value = $("#evidence-camera").value = "";
+    $("#evidence-selection").replaceChildren();
+    $("#evidence-list").replaceChildren();
+  }
+  function evidenceList(a) {
+    const values = records.get(a.id)?.evidencias;
+    return Array.isArray(values) ? values : [];
+  }
+  function renderEvidence() {
+    if (!evidenceTask) return;
+    const assigned = task(evidenceTask).assigned;
+    const allowed = role === "teacher" && assigned;
+    $("#evidence-upload").hidden = !allowed;
+    $("#evidence-files").disabled = $("#evidence-camera").disabled = evidenceBusy || !allowed;
+    evidenceDialog.querySelector("[data-close]").disabled = evidenceBusy;
+    const selection = document.createDocumentFragment();
+    for (const entry of evidenceQueue) {
+      const li = create("li", "evidence-row");
+      li.append(create("span", "", entry.file.name + " · " + sizeLabel(entry.file.size)));
+      if (entry.error) li.append(create("small", "evidence-detail", entry.error));
+      if (!evidenceBusy) li.append(button("Quitar de la selección", "link-button", () => {
+        evidenceQueue = evidenceQueue.filter(item => item !== entry);
+        renderEvidence();
+      }));
+      selection.append(li);
+    }
+    $("#evidence-selection").replaceChildren(selection);
+    evidenceSend.hidden = !allowed || !evidenceQueue.length;
+    evidenceSend.disabled = evidenceBusy;
+    const frag = document.createDocumentFragment();
+    const files = evidenceList(evidenceTask);
+    if (!files.length) frag.append(create("li", "surface-msg", "Este trabajo aún no tiene evidencias."));
+    for (const file of files) {
+      const li = create("li", "evidence-row"), actions = create("div", "evidence-actions");
+      li.append(create("strong", "", file.nombre), create("small", "evidence-detail", sizeLabel(file.bytes) + " · " + (file.tipo === "application/pdf" ? "PDF" : "Imagen")));
+      actions.append(button("Ver archivo", "link-button", () => viewEvidence(file)));
+      if (role === "teacher") {
+        const remove = button("Eliminar", "link-button", () => removeEvidence(file));
+        remove.disabled = evidenceBusy;
+        actions.append(remove);
+      }
+      li.append(actions); frag.append(li);
+    }
+    $("#evidence-list").replaceChildren(frag);
+  }
+  function openEvidence(a) {
+    if (evidenceBusy || (!task(a).assigned && (role !== "teacher" || !evidenceList(a).length))) return;
+    resetEvidence();
+    evidenceTask = a;
+    $("#evidence-task").textContent = task(a).nombre;
+    renderEvidence();
+    evidenceDialog.showModal();
+  }
+  function selectEvidence(input) {
+    if (evidenceBusy || role !== "teacher" || !evidenceTask || !task(evidenceTask).assigned) return;
+    const issues = [];
+    for (const file of Array.from(input.files || [])) {
+      const tipo = fileType(file);
+      if (!tipo || !file.size || file.size > 15 * 1024 * 1024) {
+        issues.push(file.name + ": " + (!tipo ? "usa JPG, PNG, WebP o PDF." : file.size ? "supera 15 MB." : "archivo vacío."));
+        continue;
+      }
+      const duplicate = evidenceQueue.some(e => e.file.name === file.name && e.file.size === file.size &&
+        e.file.lastModified === file.lastModified);
+      if (!duplicate) evidenceQueue.push({ file, tipo, uploadId: crypto.randomUUID(), error: "" });
+    }
+    input.value = "";
+    evidenceStatus.textContent = issues.join(" ");
+    renderEvidence();
+  }
+  async function sendEvidence() {
+    if (evidenceBusy || role !== "teacher" || !evidenceTask || !task(evidenceTask).assigned || !evidenceQueue.length) return;
+    evidenceBusy = true;
+    revision++;
+    const a = evidenceTask, pending = [...evidenceQueue];
+    let saved = 0;
+    renderEvidence();
+    try {
+      for (let i = 0; i < pending.length; i++) {
+        const entry = pending[i];
+        evidenceStatus.textContent = "Subiendo " + (i + 1) + " de " + pending.length + ". " + entry.file.name;
+        try {
+          const data = await api("api/evidence?task=" + encodeURIComponent(a.id), {
+            method: "POST", headers: { "Content-Type": entry.tipo, "X-File-Name": encodeURIComponent(entry.file.name),
+              "X-Upload-Id": entry.uploadId }, body: entry.file,
+          });
+          const result = data.evidencia;
+          if (!result?.id || result.taskId !== a.id) throw new Error();
+          const record = records.get(a.id);
+          if (record) {
+            record.evidencias = [...evidenceList(a).filter(e => e.id !== result.id), result];
+          }
+          evidenceQueue = evidenceQueue.filter(e => e !== entry);
+          saved++;
+        } catch (e) {
+          entry.error = e.status === 413 ? "El archivo supera el tamaño permitido." :
+            e.status === 415 ? "El contenido no corresponde a un tipo de archivo admitido." :
+            e.status === 409 || e.status === 403 ? "Revisa que el trabajo siga asignado y que tengas acceso docente." :
+            e.status === 400 ? "Revisa el nombre y formato del archivo." : "Carga sin confirmar. Puedes reintentar con esta selección.";
+        }
+      }
+      evidenceStatus.textContent = saved + (saved === 1 ? " evidencia guardada." : " evidencias guardadas.") +
+        (evidenceQueue.length ? " Quedan " + evidenceQueue.length + " por subir." : "");
+    } finally {
+      evidenceBusy = false;
+      revision++;
+      render();
+      renderEvidence();
+    }
+  }
+  async function viewEvidence(file) {
+    if (!evidenceTask || !evidenceList(evidenceTask).some(e => e.id === file.id)) return;
+    clearEvidencePreview();
+    const seq = evidenceView;
+    evidencePreview.append(create("p", "surface-msg", "Abriendo archivo…"));
+    try {
+      const res = await fetch(endpoint(config.api, "api/evidence/" + encodeURIComponent(file.id)), {
+        headers: { Authorization: "Bearer " + access }, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+      });
+      if (!res.ok || !evidenceTypes.has(file.tipo)) throw new Error();
+      const bytes = await res.blob();
+      if (seq !== evidenceView) return;
+      evidenceURL = URL.createObjectURL(new Blob([bytes], { type: file.tipo }));
+      const controls = create("div", "evidence-actions");
+      const download = create("a", "link-button", "Descargar archivo");
+      download.href = evidenceURL; download.download = file.nombre;
+      controls.append(download);
+      const el = file.tipo === "application/pdf" ? create("iframe", "evidence-frame") : create("img", "evidence-image");
+      if (file.tipo === "application/pdf") {
+        el.title = file.nombre;
+        controls.append(externalLink("Abrir PDF", evidenceURL));
+      } else {
+        el.alt = file.nombre;
+        controls.append(externalLink("Ampliar foto", evidenceURL));
+      }
+      el.src = evidenceURL;
+      evidencePreview.replaceChildren(create("h3", "", file.nombre), controls, el);
+      evidencePreview.scrollIntoView?.({ block: "start", behavior: "auto" });
+    } catch {
+      if (seq === evidenceView) evidencePreview.replaceChildren(create("p", "surface-msg", "No se pudo abrir la evidencia. Verifica tu conexión o actualiza el trabajo."));
+    }
+  }
+  async function removeEvidence(file) {
+    if (role !== "teacher" || evidenceBusy || !evidenceTask || !evidenceList(evidenceTask).some(e => e.id === file.id)) return;
+    if (!window.confirm("¿Eliminar la evidencia «" + file.nombre + "» de este trabajo?")) return;
+    evidenceBusy = true; revision++;
+    renderEvidence();
+    try {
+      await api("api/evidence/" + encodeURIComponent(file.id), { method: "DELETE" });
+      const record = records.get(evidenceTask.id);
+      if (record) record.evidencias = evidenceList(evidenceTask).filter(e => e.id !== file.id);
+      clearEvidencePreview();
+      evidenceStatus.textContent = "Evidencia eliminada.";
+    } catch { evidenceStatus.textContent = "No se pudo confirmar la eliminación. Actualiza el trabajo antes de reintentar."; }
+    finally { evidenceBusy = false; revision++; render(); renderEvidence(); }
+  }
+  $("#evidence-files").addEventListener("change", e => selectEvidence(e.currentTarget));
+  $("#evidence-camera").addEventListener("change", e => selectEvidence(e.currentTarget));
+  evidenceSend.addEventListener("click", sendEvidence);
+  evidenceDialog.addEventListener("cancel", e => { if (evidenceBusy) e.preventDefault(); });
+  evidenceDialog.addEventListener("close", resetEvidence);
+
   let importPlan = [], importBusy = false, importSerial = 0;
   const importer = $("#importer");
   const importFile = $("#import-file");
@@ -559,7 +734,7 @@
         importStatus.textContent = "Guardando " + (ok + failed + 1) + " de " + selected.length + "…";
         try {
           const response = await api("api/task", {
-            method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r.next),
+            method: "PATCH", headers: { "Content-Type": "application/json" }, body: taskPayload(r.next),
           });
           if (response.record?.id !== r.a.id) throw new Error("save");
           records.set(r.a.id, response.record);

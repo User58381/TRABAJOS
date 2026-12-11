@@ -77,5 +77,19 @@
     <p class="import-hint"><a href="https://github.com/User58381/los-insurgentes/tree/main/materiales/cuadernillo" target="_blank" rel="noopener noreferrer">Agregar actividades nuevas al catálogo</a></p>
     <div class="form-actions"><button type="button" class="button primary" id="import-confirm" hidden>Guardar selección</button></div>
   </dialog>
+  <dialog id="evidence" aria-labelledby="evidence-title">
+    <div class="dialog-bar"><h2 id="evidence-title">Evidencias del trabajo</h2><button type="button" class="close" data-close="evidence" aria-label="Cerrar evidencias">Cerrar</button></div>
+    <p id="evidence-task" class="evidence-task"></p>
+    <div id="evidence-upload" class="evidence-upload" hidden>
+      <p class="import-hint">Fotos JPG, PNG o WebP y archivos PDF de hasta 15 MB por archivo.</p>
+      <label class="field" for="evidence-files" id="evidence-select-label"><span>Elegir fotos o archivos PDF</span><input type="file" id="evidence-files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple></label>
+      <label class="field" for="evidence-camera"><span>Tomar una foto</span><input type="file" id="evidence-camera" accept="image/*" capture="environment"></label>
+      <ul id="evidence-selection" class="evidence-selection" aria-label="Archivos seleccionados"></ul>
+      <button type="button" id="evidence-send" class="button primary" hidden>Guardar evidencias</button>
+    </div>
+    <p id="evidence-status" role="status" aria-live="polite"></p>
+    <ul id="evidence-list" aria-label="Evidencias guardadas"></ul>
+    <div id="evidence-preview"></div>
+  </dialog>
 </body>
 </html>
