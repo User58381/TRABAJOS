@@ -113,10 +113,30 @@
     const bytes = Uint8Array.from(atob(padded), c => c.charCodeAt(0));
     return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["decrypt"]);
   }
-  async function readFile(path, type) {
+  async function readBytes(path) {
     const r = await fetch(endpoint(config.materialBase, path), { credentials: "omit", referrerPolicy: "no-referrer" });
     if (!r.ok) throw new Error("material");
-    const encrypted = new Uint8Array(await r.arrayBuffer());
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  async function readBookParts(paths) {
+    const parts = [];
+    for (let start = 0; start < paths.length; start += 4) {
+      const batch = await Promise.all(paths.slice(start, start + 4).map(readBytes));
+      parts.push(...batch);
+    }
+    const bytes = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+    let offset = 0;
+    for (const part of parts) {
+      bytes.set(part, offset);
+      offset += part.byteLength;
+    }
+    return bytes;
+  }
+  async function readFile(path, type) {
+    const bookParts = path === "libro.bin" && catalog?.partesLibro;
+    const encrypted = Array.isArray(bookParts) && bookParts.length
+      ? await readBookParts(bookParts)
+      : await readBytes(path);
     if (encrypted.length < 28) throw new Error("material");
     const bytes = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: encrypted.subarray(0, 12) }, key, encrypted.subarray(12),
