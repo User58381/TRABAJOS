@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8f2">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Cuaderno de actividades · Aprendo a mi ritmo</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="mast"><div class="mast-inner">
+    <span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Cuaderno de actividades</span>
+    <span class="role-label" data-role-label>Consulta de trabajos</span>
+  </div></header>
+  <main class="frame">
+    <div class="notice-area">
+      <p id="notice" role="status" aria-live="polite">Abriendo el cuadernillo…</p>
+      <button type="button" id="retry" class="button secondary" hidden>Reintentar</button>
+    </div>
+    <section id="workspace" hidden>
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="hero-caption">Cuadernillo de actividades</p>
+          <h1>Aprendo a mi ritmo</h1>
+          <button type="button" id="open-book" class="button hero-button"><span class="book-mini" aria-hidden="true"></span>Abrir cuadernillo completo</button>
+        </div>
+        <div class="book-art" aria-hidden="true">
+          <div class="desk-paper"><span></span><i></i></div>
+          <div class="notebook"><div class="cover-shape"><b></b><i></i><em></em></div><span class="cover-rules"></span></div>
+          <div class="pencil"></div>
+        </div>
+      </div>
+      <div id="summary" class="summary" role="group" aria-label="Filtrar trabajos por estado"></div>
+      <section class="activities" aria-labelledby="activities-heading">
+        <div class="section-heading"><h2 id="activities-heading">Trabajos</h2>
+          <div class="toolbar"><button type="button" id="export" class="button secondary" hidden>Exportar presets</button><button type="button" id="refresh" class="button secondary">Actualizar</button></div>
+        </div>
+        <div class="filters">
+          <label class="field"><span>Buscar actividad</span><input id="query" type="search" placeholder="Título o página" autocomplete="off"></label>
+          <label class="field"><span>Sección</span><select id="section"><option value="">Todas las secciones</option></select></label>
+        </div>
+        <p id="result-label" class="result-label" aria-live="polite"></p>
+        <div id="tasks"></div>
+      </section>
+    </section>
+  </main>
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <div class="dialog-bar"><h2 id="viewer-title">Página del cuadernillo</h2><button type="button" class="close" data-close="viewer" aria-label="Cerrar visor">Cerrar</button></div>
+    <div id="viewer-body" class="viewer-body"></div>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="dialog-bar"><h2 id="editor-title">Editar trabajo</h2><button type="button" class="close" data-close="editor" aria-label="Cerrar editor">Cerrar</button></div>
+    <form id="edit-form">
+      <label class="field wide"><span>Nombre del trabajo</span><input name="nombre" type="text" required></label>
+      <label class="field"><span>Fecha objetivo</span><input name="date" type="date"></label>
+      <label class="field" hidden><span>Realizado el</span><input name="completedDate" type="date"></label>
+      <label class="field"><span>Número de trabajo</span><input name="numero" type="text" inputmode="numeric"></label>
+      <label class="field"><span>Momento</span><select name="momento"><option value="M1">M1</option><option value="M2">M2</option><option value="M3">M3</option></select></label>
+      <label class="field"><span>Materia</span><input name="materia" type="text"></label>
+      <label class="field"><span>Origen</span><input name="origen" type="text" list="origenes"></label>
+      <datalist id="origenes"><option value="Libro"><option value="Impreso"><option value="Cuaderno"><option value="Tarea"></datalist>
+      <label class="field"><span>Página del material</span><input name="pagina" type="text"></label>
+      <div class="form-actions"><button type="submit" class="button primary">Guardar cambios</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
