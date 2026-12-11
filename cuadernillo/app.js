@@ -20,6 +20,8 @@
     "Creatividad y motricidad": "De lo Humano y lo Comunitario",
   };
   let role = "", catalog = null, filter = "all", revision = 0;
+  const pageSize = 12;
+  let visibleLimit = pageSize;
   let loading = false, requestSerial = 0, previewSerial = 0, editing = null;
   let bookUrl = null, bookPromise = null, imageUrl = null;
   const jobs = new Set();
@@ -49,7 +51,7 @@
     return base.replace(/\/+$/, "") + "/" + path.replace(/^\/+/, "");
   }
   function norm(s) {
-    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   }
   function today() {
     const parts = Object.fromEntries(localDate.formatToParts(new Date()).map(p => [p.type, p.value]));
@@ -66,11 +68,32 @@
     return {
       id: a.id, assigned: false, done: false, date: "", completedDate: "", momento: "M2",
       nombre: a.titulo, materia: subjects[a.seccion] || a.seccion || "Lenguajes",
-      numero: String(a.index + 1), origen: a.paginaPDF ? "Libro" : "Tarea",
+      numero: String(a.numero ?? "").trim() || String(a.index + 1), origen: a.paginaPDF ? "Libro" : "Tarea",
       pagina: a.paginaCuadernillo != null ? String(a.paginaCuadernillo) : "", version: 0,
     };
   }
-  const task = (a) => ({ ...defaultTask(a), ...records.get(a.id) });
+  function task(a) {
+    const defaults = defaultTask(a), saved = records.get(a.id);
+    return { ...defaults, ...saved, numero: String(saved?.numero ?? "").trim() || defaults.numero };
+  }
+  const workLabel = r => "Trabajo " + r.numero;
+  const workTitle = r => workLabel(r) + " · " + r.nombre;
+  function taskSearch(raw) {
+    const q = norm(raw).trim().replace(/\s+/g, " ");
+    if (!q) return () => true;
+    const number = /^(?:#|(?:trabajo\s+)?(?:n\.?[º°]\.?|no\.|num\.)\s*#?)\s*(.+)$/.exec(q)
+      || /^(?:trabajo|num|(?:trabajo\s+)?numero(?: de trabajo)?)\s+#?(\d.*)$/.exec(q);
+    if (number || /^\d+$/.test(q)) {
+      const value = (number ? number[1] : q).trim();
+      return (a, r) => norm(r.numero) === value;
+    }
+    const page = /^(pag(?:ina)?\.?|folio|hoja|pdf)\s*#?\s*(\d+)$/.exec(q);
+    if (page) {
+      const pdf = page[1] === "hoja" || page[1] === "pdf";
+      return (a, r) => (pdf ? [a.paginaPDF] : [a.paginaCuadernillo, r.pagina]).some(n => norm(n) === page[2]);
+    }
+    return (a, r) => norm([a.titulo, r.nombre, a.seccion, r.materia, workLabel(r), r.pagina, a.paginaCuadernillo, a.paginaPDF].join(" ")).includes(q);
+  }
   function externalLink(label, url) {
     const link = create("a", "link-button", label);
     link.href = url;
@@ -129,7 +152,7 @@
     closePreview();
     const seq = previewSerial, body = $("#viewer-body");
     const isBook = !a || forceBook;
-    $("#viewer-title").textContent = isBook ? catalog.titulo : task(a).nombre;
+    $("#viewer-title").textContent = a ? workTitle(task(a)) : catalog.titulo;
     if (!$("#viewer").open) $("#viewer").showModal();
     body.append(create("p", "surface-msg", isBook ? "Abriendo el cuadernillo completo…" : "Abriendo la página…"));
     try {
@@ -185,7 +208,7 @@
   function showEditor(a) {
     const r = task(a), form = $("#edit-form");
     editing = { a, original: r };
-    $("#editor-title").textContent = a.titulo;
+    $("#editor-title").textContent = workTitle(r);
     for (const name of ["nombre", "date", "numero", "momento", "materia", "origen", "pagina"]) {
       form.elements.namedItem(name).value = r[name] || "";
     }
@@ -260,18 +283,19 @@
   function tile(a, now) {
     const r = task(a), busy = jobs.has(a.id);
     const card = create("article", "task");
-    const info = create("div", "task-info");
-    const meta = create("div", "task-meta");
-    meta.append(create("span", "", a.seccion || "Actividad"));
+    const head = create("header", "task-head");
+    head.append(create("span", "task-number", workLabel(r)));
     if (r.assigned) {
       const late = !r.done && r.date && r.date < now;
       const badge = create("span", "badge " + (r.done ? "done" : late ? "late" : "pending"),
         r.done ? "Realizado" : late ? "Pendiente · fecha pasada" : "Pendiente");
-      meta.append(badge);
+      head.append(badge);
     }
     const title = create("h3", "task-title", r.nombre);
-    const details = [r.numero ? "Trabajo " + r.numero : "", pageDetails(a)].filter(Boolean).join(" · ");
-    info.append(meta, title, create("p", "task-sub", details));
+    const info = create("div", "task-info");
+    info.append(title, create("p", "task-meta", a.seccion || "Actividad"));
+    const detail = pageDetails(a);
+    if (detail) info.append(create("p", "task-sub", detail));
     if (role === "family") {
       const dateText = r.date ? "Fecha objetivo · " + showDate(r.date) : "Fecha objetivo por definir";
       info.append(create("p", "task-date", dateText));
@@ -289,7 +313,7 @@
     } else {
       actions.append(externalLink("Ver material", safeUrl(a.url)));
     }
-    card.append(info);
+    card.append(head, info);
     if (role === "teacher") {
       const controls = create("div", "task-controls");
       const line = create("label", "task-line");
@@ -334,14 +358,15 @@
   }
   function render() {
     if (!catalog || !role) return;
-    const s = $("#section").value, q = norm($("#query").value), now = today();
+    const s = $("#section").value, q = $("#query").value.trim(), now = today();
+    const matches = taskSearch(q);
     const base = catalog.actividades.filter(a => role === "teacher" || task(a).assigned);
     const totalDone = base.filter(a => task(a).done).length;
     const pending = base.filter(a => task(a).assigned && !task(a).done).length;
     const buttons = [["all", role === "teacher" ? "En catálogo" : "Asignados", base.length], ["pending", "Pendientes", pending], ["done", "Realizados", totalDone]];
     const summary = $("#summary");
     summary.replaceChildren(...buttons.map(([key, text, n]) => {
-      const b = button("", "stat", () => { filter = key; render(); $("#summary").querySelector('[aria-pressed="true"]')?.focus(); });
+      const b = button("", "stat", () => { filter = key; resetList(); $("#summary").querySelector('[aria-pressed="true"]')?.focus(); });
       b.setAttribute("aria-pressed", String(filter === key));
       b.append(create("strong", "", n), create("span", "", text));
       return b;
@@ -349,7 +374,7 @@
     const items = base.filter(a => {
       const r = task(a);
       if (filter === "done" && !r.done || filter === "pending" && (!r.assigned || r.done)) return false;
-      return (!s || a.seccion === s) && (!q || norm([a.titulo, r.nombre, a.seccion, r.materia, r.numero, r.pagina, a.paginaPDF].join(" ")).includes(q));
+      return (!s || a.seccion === s) && matches(a, r);
     });
     if (role === "family") {
       items.sort((a, b) => {
@@ -357,7 +382,17 @@
         return Number(x.done) - Number(y.done) || String(x.date || "9999").localeCompare(y.date || "9999") || a.index - b.index;
       });
     }
-    $("#result-label").textContent = items.length + (items.length === 1 ? " trabajo" : " trabajos");
+    const more = $("#more-tasks");
+    const limit = more ? visibleLimit : items.length;
+    const hasMore = items.length > limit;
+    $("#result-label").textContent = (hasMore ? limit + " de " : "") + items.length + (items.length === 1 ? " trabajo" : " trabajos");
+    if (more) {
+      more.hidden = !hasMore;
+      if (hasMore) {
+        const count = Math.min(pageSize, items.length - limit);
+        more.textContent = count === 1 ? "Mostrar 1 trabajo más" : "Mostrar " + count + " trabajos más";
+      }
+    }
     $("#import").hidden = role !== "teacher";
     $("#export").hidden = role !== "teacher";
     $("#export").disabled = !base.some(a => task(a).assigned);
@@ -370,12 +405,17 @@
       tasks.replaceChildren(empty);
     } else {
       const frag = document.createDocumentFragment();
-      for (const a of items) frag.append(tile(a, now));
+      for (const a of items.slice(0, limit)) frag.append(tile(a, now));
       tasks.replaceChildren(frag);
     }
   }
+  function resetList() {
+    visibleLimit = pageSize;
+    render();
+  }
   function exportPresets() {
     if (role !== "teacher") return;
+    closePresetTools(true);
     const presets = catalog.actividades.map(a => ({ a, r: task(a) })).filter(x => x.r.assigned).map(({ a, r }) => {
       const p = { nombre: r.nombre, fecha: r.date, momento: r.momento, materia: r.materia, numero: r.numero, origen: r.origen, pagina: r.pagina };
       if (a.paginaPDF) p.hojaEvidencia = String(a.paginaPDF);
@@ -528,7 +568,7 @@
     if (evidenceBusy || (!task(a).assigned && (role !== "teacher" || !evidenceList(a).length))) return;
     resetEvidence();
     evidenceTask = a;
-    $("#evidence-task").textContent = task(a).nombre;
+    $("#evidence-task").textContent = workTitle(task(a));
     renderEvidence();
     evidenceDialog.showModal();
   }
@@ -643,9 +683,27 @@
 
   let importPlan = [], importBusy = false, importSerial = 0;
   const importer = $("#importer");
+  const presetTools = $(".preset-tools");
   const importFile = $("#import-file");
   const importConfirm = $("#import-confirm");
   const importStatus = $("#import-status");
+
+  function closePresetTools(restoreFocus = false) {
+    if (!presetTools?.open) return;
+    const inside = presetTools.contains(document.activeElement);
+    presetTools.open = false;
+    if (restoreFocus && inside) presetTools.querySelector("summary").focus();
+  }
+  if (presetTools) {
+    document.addEventListener("click", e => {
+      if (presetTools.open && !presetTools.contains(e.target)) closePresetTools();
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || !presetTools.open) return;
+      if (presetTools.contains(document.activeElement)) e.preventDefault();
+      closePresetTools(true);
+    });
+  }
 
   function resetImport() {
     importSerial++;
@@ -690,6 +748,7 @@
   }
   function openImporter() {
     if (role !== "teacher" || jobs.size) return;
+    closePresetTools(true);
     resetImport();
     importer.showModal();
   }
@@ -771,8 +830,18 @@
   document.querySelectorAll("[data-close]").forEach(el => el.addEventListener("click", () => el.closest("dialog").close()));
   $("#viewer").addEventListener("close", closePreview);
   $("#editor").addEventListener("close", () => { editing = null; });
-  $("#query").addEventListener("input", render);
-  $("#section").addEventListener("change", render);
+  $("#query").addEventListener("input", resetList);
+  $("#section").addEventListener("change", resetList);
+  $("#more-tasks")?.addEventListener("click", () => {
+    const start = $("#tasks").children.length;
+    visibleLimit += pageSize;
+    render();
+    const nextTitle = $("#tasks").children[start]?.querySelector(".task-title");
+    if (nextTitle) {
+      nextTitle.tabIndex = -1;
+      nextTitle.focus();
+    }
+  });
   $("#open-book").addEventListener("click", () => preview());
   $("#export").addEventListener("click", exportPresets);
   $("#refresh").addEventListener("click", () => refresh({ explicit: true, catalogToo: true }));

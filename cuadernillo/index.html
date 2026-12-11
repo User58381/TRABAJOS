@@ -2,19 +2,19 @@
 <html lang="es-MX">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8f2">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#164f44">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
   <title>Cuaderno de actividades · Aprendo a mi ritmo</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=movil-2">
   <script src="config.js" defer></script>
   <script src="presets.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=movil-2" defer></script>
 </head>
 <body>
   <header class="mast"><div class="mast-inner">
-    <span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Cuaderno de actividades</span>
+    <span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Aula Digital QR</span>
     <span class="role-label" data-role-label>Consulta de trabajos</span>
   </div></header>
   <main class="frame">
@@ -27,7 +27,7 @@
         <div class="hero-copy">
           <p class="hero-caption">Cuadernillo de actividades</p>
           <h1>Aprendo a mi ritmo</h1>
-          <button type="button" id="open-book" class="button hero-button"><span class="book-mini" aria-hidden="true"></span>Abrir cuadernillo completo</button>
+          <button type="button" id="open-book" class="button hero-button"><span class="book-mini" aria-hidden="true"></span>Abrir PDF completo</button>
         </div>
         <div class="book-art" aria-hidden="true">
           <div class="desk-paper"><span></span><i></i></div>
@@ -38,14 +38,24 @@
       <div id="summary" class="summary" role="group" aria-label="Filtrar trabajos por estado"></div>
       <section class="activities" aria-labelledby="activities-heading">
         <div class="section-heading"><h2 id="activities-heading">Trabajos</h2>
-          <div class="toolbar"><button type="button" id="import" class="button secondary" hidden>Importar presets</button><button type="button" id="export" class="button secondary" hidden>Exportar presets</button><button type="button" id="refresh" class="button secondary">Actualizar</button></div>
+          <div class="toolbar">
+            <details class="preset-tools">
+              <summary class="button secondary">Presets</summary>
+              <div class="preset-options">
+                <button type="button" id="import" class="button secondary" hidden>Importar presets</button>
+                <button type="button" id="export" class="button secondary" hidden>Exportar presets</button>
+              </div>
+            </details>
+            <button type="button" id="refresh" class="button secondary">Actualizar</button>
+          </div>
         </div>
         <div class="filters">
-          <label class="field"><span>Buscar actividad</span><input id="query" type="search" placeholder="Título o página" autocomplete="off"></label>
+          <label class="field search-field"><span>Buscar trabajo</span><span class="search-box"><input id="query" type="search" placeholder="Número, título o página" enterkeyhint="search" autocomplete="off"></span></label>
           <label class="field"><span>Sección</span><select id="section"><option value="">Todas las secciones</option></select></label>
         </div>
         <p id="result-label" class="result-label" aria-live="polite"></p>
         <div id="tasks"></div>
+        <button type="button" id="more-tasks" class="button secondary load-more" aria-controls="tasks" hidden>Mostrar más trabajos</button>
       </section>
     </section>
   </main>
